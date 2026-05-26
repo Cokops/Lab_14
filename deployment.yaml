@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: log-collector
+  labels:
+    app: log-collector
+    component: collector
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: log-collector
+      component: collector
+  template:
+    metadata:
+      labels:
+        app: log-collector
+        component: collector
+    spec:
+      containers:
+      - name: collector
+        image: log-collector:latest
+        command: ["./entrypoint.sh", "collector"]
+        envFrom:
+        - configMapRef:
+            name: log-collector-config
+        env:
+        - name: WORKER_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+        ports:
+        - containerPort: 8080
+          name: metrics
+        volumeMounts:
+        - name: logs-volume
+          mountPath: /logs
+        - name: output-volume
+          mountPath: /output
+      volumes:
+      - name: logs-volume
+        emptyDir: {}
+      - name: output-volume
+        emptyDir: {}
+      restartPolicy: Always

@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: log-collector-config
+  labels:
+    app: log-collector
+    component: collector
+data:
+  # Общие параметры
+  ETCD_ENDPOINTS: "etcd:2379"
+  LOG_DIR: "/logs"
+  OUTPUT_FILE: "/output/aggregations.jsonl"
+  
+  # Параметры агрегации
+  AGGREGATION_WINDOW: "30s"
+  MAX_RECORDS: "1000"
+  
+  # Параметры воркера
+  WORKER_TTL: "30"
+  
+  # Параметры мониторинга
+  METRICS_PORT: "8080"
+  
+  # Логирование
+  LOG_LEVEL: "info"
+  
+  # Очередь (если используется)
+  QUEUE_SIZE: "10000"
