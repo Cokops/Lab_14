@@ -1,0 +1,19 @@
+[package]
+name = "log_validator"
+version = "0.1.0"
+description = "Log field validator for IP, status code, response time and user agent"
+authors = ["Artur"]
+edition = "2021"
+license = "MIT"
+
+[lib]
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+regex = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"
+strip = "symbols"
