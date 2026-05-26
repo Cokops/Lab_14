@@ -1,0 +1,75 @@
+version: '3.8'
+
+services:
+  etcd:
+    image: bitnami/etcd:3.5
+    container_name: etcd
+    environment:
+      - ETCD_ENABLE_V2=true
+      - ALLOW_NONE_AUTHENTICATION=yes
+    ports:
+      - "2379:2379"
+      - "2380:2380"
+    volumes:
+      - etcd_data:/bitnami/etcd
+    networks:
+      - lognet
+
+  collector1:
+    build: .
+    container_name: collector1
+    command: [
+      "collector", 
+      "--id=worker1", 
+      "--etcd=etcd:2379", 
+      "--log-dir=/logs", 
+      "--output=/output/logs.jsonl", 
+      "--buffer-size=100"
+    ]
+    volumes:
+      - ./logs:/logs
+      - ./output:/output
+    depends_on:
+      - etcd
+    networks:
+      - lognet
+
+  collector2:
+    build: .
+    container_name: collector2
+    command: [
+      "collector", 
+      "--id=worker2", 
+      "--etcd=etcd:2379", 
+      "--log-dir=/logs", 
+      "--output=/output/logs.jsonl", 
+      "--buffer-size=100"
+    ]
+    volumes:
+      - ./logs:/logs
+      - ./output:/output
+    depends_on:
+      - etcd
+    networks:
+      - lognet
+
+  coordinator:
+    build: .
+    container_name: coordinator
+    command: [
+      "coordinator", 
+      "--etcd=etcd:2379", 
+      "--log-dir=/logs", 
+      "--worker-ttl=30"
+    ]
+    depends_on:
+      - etcd
+    networks:
+      - lognet
+
+volumes:
+  etcd_data:
+
+networks:
+  lognet:
+    driver: bridge
