@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"ZAD14/internal/coordinator"
+	"zad14/internal/coordinator" // Исправлено: zad14 с маленькой буквы
 
 	clientv3 "go.etcd.io/etcd/client/v3"
 )

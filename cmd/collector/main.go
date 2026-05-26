@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -19,24 +18,24 @@ import (
 
 // LogEntry represents a parsed log line
 type LogEntry struct {
-	IP           string `json:"ip"`
-	Timestamp    string `json:"timestamp"`
-	Method       string `json:"method"`
-	URL          string `json:"url"`
-	StatusCode   int    `json:"status_code"`
-	ResponseTime int    `json:"response_time"`
-	UserAgent    string `json:"user_agent"`
+	IP           string
+	Timestamp    string
+	Method       string
+	URL          string
+	StatusCode   int
+	ResponseTime int
+	UserAgent    string
 }
 
 // WindowAggregation represents aggregated data for a time window
 type WindowAggregation struct {
-	WindowStart       time.Time      `json:"window_start"`
-	WindowEnd         time.Time      `json:"window_end"`
-	RecordCount       int            `json:"record_count"`
-	URLCount          map[string]int `json:"url_count"`
-	AvgResponseTime   float64        `json:"avg_response_time"`
-	TotalResponseTime int            `json:"total_response_time"`
-	StatusCodes       map[string]int `json:"status_codes"`
+	WindowStart       time.Time
+	WindowEnd         time.Time
+	RecordCount       int
+	URLCount          map[string]int
+	AvgResponseTime   float64
+	TotalResponseTime int
+	StatusCodes       map[string]int
 }
 
 // NewWindowAggregation creates a new aggregation window
@@ -111,9 +110,6 @@ func (w *Worker) Start(ctx context.Context) {
 		log.Printf("Worker %s: received shutdown signal\n", w.ID)
 		cancel()
 	}()
-
-	// Start aggregation processor
-	go w.processAggregations(workerCtx)
 
 	// Main worker loop
 	for {
@@ -241,26 +237,6 @@ func (w *Worker) processFile(ctx context.Context, filename string) error {
 	return scanner.Err()
 }
 
-// processAggregations handles sending aggregated data
-func (w *Worker) processAggregations(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case agg := <-w.AggregationChan:
-			// Convert to JSON and send
-			data, err := json.Marshal(agg)
-			if err != nil {
-				log.Printf("Worker %s: failed to marshal aggregation: %v\n", w.ID, err)
-				continue
-			}
-
-			// Write to file
-			w.writeAggregationToFile(string(data))
-		}
-	}
-}
-
 // writeAggregationToFile writes the aggregated data to file
 func (w *Worker) writeAggregationToFile(data string) {
 	// Ensure output directory exists
@@ -377,6 +353,9 @@ func main() {
 
 	// Create worker
 	worker := NewWorker(*workerID, client, *logDir, *outputFile, *windowDuration, *maxRecords)
+
+	// Start the Arrow Flight server in a goroutine
+	go StartFlightServer(worker.AggregationChan, "8080")
 
 	// Start worker
 	ctx, cancel := context.WithCancel(context.Background())
