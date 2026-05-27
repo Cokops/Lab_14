@@ -14,17 +14,6 @@ import (
 	"unsafe"
 )
 
-// LogEntry represents a parsed log line
-type LogEntry struct {
-	IP           string
-	Timestamp    string
-	Method       string
-	URL          string
-	StatusCode   int
-	ResponseTime int
-	UserAgent    string
-}
-
 // ValidateLogEntry validates a log entry using the Rust validator library
 // Returns true if valid, false if invalid (with error logging)
 func ValidateLogEntry(entry LogEntry) bool {
