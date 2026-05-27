@@ -1,6 +1,101 @@
 version: '3.8'
 
 services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.0.1
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    ports:
+      - "2181:2181"
+
+  kafka:
+    image: confluentinc/cp-kafka:7.0.1
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_INTERNAL://0.0.0.0:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+      KAFKA_DELETE_TOPIC_ENABLE: 'true'
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+    # Включаем удаление топиков
+    command: [
+      "bash", "-c", "
+        echo 'Выполняем настройку Kafka...';
+        sleep 10;
+        echo 'Создаем топики...';
+        kafka-topics --create --topic logs-aggregated --partitions 3 --replication-factor 1 --if-not-exists --bootstrap-server localhost:9092;
+        kafka-topics --create --topic logs-windows --partitions 3 --replication-factor 1 --if-not-exists --bootstrap-server localhost:9092;
+        echo 'Топики созданы';
+        # Запускаем оригинальную команду
+        /etc/confluent/docker/run"
+    ]
+
+  # Go-сборщик логов
+  log-collector:
+    build: .
+    container_name: log-collector
+    command: [
+      "collector", 
+      "--id=collector1", 
+      "--etcd=etcd:2379", 
+      "--log-dir=/logs", 
+      "--kafka-brokers=kafka:9093", 
+      "--kafka-topic=logs-aggregated"
+    ]
+    environment:
+      - KAFKA_BROKERS=kafka:9093
+      - KAFKA_TOPIC=logs-aggregated
+    depends_on:
+      - kafka
+      - etcd
+    networks:
+      - lognet
+
+  # Python-анализатор
+  log-analyzer:
+    build: .
+    container_name: log-analyzer
+    command: [
+      "python", "/app/python/analyzer/kafka_consumer.py"
+    ]
+    environment:
+      - PYTHONPATH=/app
+    volumes:
+      - ./python:/app/python
+    depends_on:
+      - kafka
+    networks:
+      - lognet
+
+  # Streamlit дашборд
+  dashboard:
+    image: python:3.9-slim
+    container_name: dashboard
+    working_dir: /app
+    command: [
+      "sh", "-c", "pip install streamlit plotly aiokafka && streamlit run /app/python/analyzer/dashboard.py --server.port=8501 --server.address=0.0.0.0"
+    ]
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./python:/app/python
+    depends_on:
+      - kafka
+    networks:
+      - lognet
+
+  # etcd для координации (из предыдущих заданий)
   etcd:
     image: bitnami/etcd:3.5
     container_name: etcd
@@ -12,58 +107,6 @@ services:
       - "2380:2380"
     volumes:
       - etcd_data:/bitnami/etcd
-    networks:
-      - lognet
-
-  collector1:
-    build: .
-    container_name: collector1
-    command: [
-      "collector", 
-      "--id=worker1", 
-      "--etcd=etcd:2379", 
-      "--log-dir=/logs", 
-      "--output=/output/logs.jsonl", 
-      "--buffer-size=100"
-    ]
-    volumes:
-      - ./logs:/logs
-      - ./output:/output
-    depends_on:
-      - etcd
-    networks:
-      - lognet
-
-  collector2:
-    build: .
-    container_name: collector2
-    command: [
-      "collector", 
-      "--id=worker2", 
-      "--etcd=etcd:2379", 
-      "--log-dir=/logs", 
-      "--output=/output/logs.jsonl", 
-      "--buffer-size=100"
-    ]
-    volumes:
-      - ./logs:/logs
-      - ./output:/output
-    depends_on:
-      - etcd
-    networks:
-      - lognet
-
-  coordinator:
-    build: .
-    container_name: coordinator
-    command: [
-      "coordinator", 
-      "--etcd=etcd:2379", 
-      "--log-dir=/logs", 
-      "--worker-ttl=30"
-    ]
-    depends_on:
-      - etcd
     networks:
       - lognet
 
