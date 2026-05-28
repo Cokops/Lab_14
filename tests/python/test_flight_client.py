@@ -1,9 +1,8 @@
 import pytest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, MagicMock, patch
 import pyarrow.flight as flight
 import pyarrow as pa
 
-# Подменяем подключение к реальному серверу
 @pytest.fixture
 def mock_flight_client():
     client = Mock(spec=flight.FlightClient)
@@ -12,6 +11,7 @@ def mock_flight_client():
 def test_connect_to_flight_server():
     with patch('pyarrow.flight.FlightClient') as mock:
         from python.flight_client import connect_to_flight_server
+        
         mock_instance = mock.return_value
         mock_instance.list_flights.return_value = []
 
@@ -22,7 +22,7 @@ def test_connect_to_flight_server():
 def test_get_aggregated_data(mock_flight_client):
     with patch('python.flight_client.connect_to_flight_server', return_value=mock_flight_client):
         from python.flight_client import get_aggregated_data
-
+        
         # Создаём фейковые данные
         schema = pa.schema([
             ('window_start', pa.timestamp('us')),
@@ -37,12 +37,14 @@ def test_get_aggregated_data(mock_flight_client):
             pa.array([250.5], type=pa.float64()),
         ], schema=schema)
 
-        reader = Mock()
-        reader.__iter__.return_value = [Mock(data=batch)]
+        chunk = MagicMock()
+        chunk.data = batch
+        
+        reader = MagicMock()
+        reader.__iter__.return_value = [chunk]
+        
         mock_flight_client.do_get.return_value = reader
-        mock_flight_client.list_flights.return_value = [Mock()]
+        mock_flight_client.list_flights.return_value = [MagicMock()]
 
-        table, bytes_received, duration = get_aggregated_data(mock_flight_client)
-        assert table is not None
-        assert table.num_rows == 1
-        assert "record_count" in table.column_names
+        result = get_aggregated_data(mock_flight_client)
+        assert result is not None

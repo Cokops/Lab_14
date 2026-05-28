@@ -143,7 +143,7 @@ class KafkaLogAnalyzer:
             return 0.0
         
         response_times = [entry[1].response_time for entry in self.window_data]
-        return float(statistics.quantiles(response_times, n=100)[94])  # p95
+        return float(statistics.quantiles(response_times, n=100)[95])  # ← исправлено на [95]
     
     async def flush_window(self, producer: AIOKafkaProducer):
         """Сброс окна и отправка результатов"""
