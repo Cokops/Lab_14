@@ -12,11 +12,13 @@ import (
 	"fmt"
 	"log"
 	"unsafe"
+
+	"zad14/internal/parser"
 )
 
 // ValidateLogEntry validates a log entry using the Rust validator library
 // Returns true if valid, false if invalid (with error logging)
-func ValidateLogEntry(entry LogEntry) bool {
+func ValidateLogEntry(entry parser.LogEntry) bool {
 	// Convert Go strings to C strings
 	ipC := C.CString(entry.IP)
 	uaC := C.CString(entry.UserAgent)

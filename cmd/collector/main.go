@@ -4,74 +4,18 @@ import (
 	"bufio"
 	"context"
 	"flag"
-	"fmt"
 	"log"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
-	clientv3 "go.etcd.io/etcd/client/v3" // Исправленный импорт для etcd v3
+	"zad14/internal/aggregator"
+	"zad14/internal/parser"
+
+	clientv3 "go.etcd.io/etcd/client/v3"
 )
-
-// LogEntry represents a parsed log line
-type LogEntry struct {
-	IP           string
-	Timestamp    string
-	Method       string
-	URL          string
-	StatusCode   int
-	ResponseTime int
-	UserAgent    string
-}
-
-// WindowAggregation represents aggregated data for a time window
-type WindowAggregation struct {
-	WindowStart       time.Time
-	WindowEnd         time.Time
-	RecordCount       int
-	URLCount          map[string]int
-	AvgResponseTime   float64
-	TotalResponseTime int
-	StatusCodes       map[string]int
-}
-
-// NewWindowAggregation creates a new aggregation window
-func NewWindowAggregation() *WindowAggregation {
-	return &WindowAggregation{
-		WindowStart:       time.Now(),
-		URLCount:          make(map[string]int),
-		StatusCodes:       make(map[string]int),
-		AvgResponseTime:   0,
-		TotalResponseTime: 0,
-		RecordCount:       0,
-	}
-}
-
-// AddEntry adds a log entry to the aggregation
-func (w *WindowAggregation) AddEntry(entry LogEntry) {
-	// Count by URL
-	w.URLCount[entry.URL]++
-
-	// Count status codes
-	switch {
-	case entry.StatusCode >= 200 && entry.StatusCode < 300:
-		w.StatusCodes["2xx"]++
-	case entry.StatusCode >= 300 && entry.StatusCode < 400:
-		w.StatusCodes["3xx"]++
-	case entry.StatusCode >= 400 && entry.StatusCode < 500:
-		w.StatusCodes["4xx"]++
-	case entry.StatusCode >= 500 && entry.StatusCode < 600:
-		w.StatusCodes["5xx"]++
-	}
-
-	// Update response time metrics
-	w.TotalResponseTime += entry.ResponseTime
-	w.RecordCount++
-	w.AvgResponseTime = float64(w.TotalResponseTime) / float64(w.RecordCount)
-}
 
 // Worker handles reading, parsing, and aggregating log files
 type Worker struct {
@@ -80,7 +24,7 @@ type Worker struct {
 	LogDir          string
 	OutputFile      string
 	CancelFunc      context.CancelFunc
-	AggregationChan chan *WindowAggregation
+	AggregationChan chan *aggregator.WindowAggregation
 	WindowDuration  time.Duration
 	MaxRecords      int
 }
@@ -91,7 +35,7 @@ func NewWorker(id string, client *clientv3.Client, logDir, outputFile string, wi
 		Client:          client,
 		LogDir:          logDir,
 		OutputFile:      outputFile,
-		AggregationChan: make(chan *WindowAggregation, 100),
+		AggregationChan: make(chan *aggregator.WindowAggregation, 100),
 		WindowDuration:  windowDuration,
 		MaxRecords:      maxRecords,
 	}
@@ -167,13 +111,13 @@ func (w *Worker) processFile(ctx context.Context, filename string) error {
 	scanner := bufio.NewScanner(file)
 
 	// Create new aggregation window
-	currentAgg := NewWindowAggregation()
+	currentAgg := aggregator.NewWindowAggregation()
 	windowTimer := time.NewTimer(w.WindowDuration)
 	recordCount := 0
 
 	// Reset window
 	resetWindow := func() {
-		currentAgg = NewWindowAggregation()
+		currentAgg = aggregator.NewWindowAggregation()
 		recordCount = 0
 		if !windowTimer.Stop() {
 			<-windowTimer.C // Drain channel if timer expired
@@ -209,15 +153,15 @@ func (w *Worker) processFile(ctx context.Context, filename string) error {
 			continue
 		}
 
-		// Parse log line
-		entry, err := ParseLogLine(line)
+		// Parse log line (используем parser напрямую)
+		entry, err := parser.ParseLogLine(line)
 		if err != nil {
 			log.Printf("Worker %s: failed to parse line in %s: %v\n", w.ID, filename, err)
 			continue
 		}
 
-		// Add to current aggregation
-		currentAgg.AddEntry(entry)
+		// Add to current aggregation (передаём parser.LogEntry)
+		aggregator.AddEntry(currentAgg, entry)
 		recordCount++
 
 		// Check if max records reached
@@ -257,75 +201,7 @@ func (w *Worker) writeAggregationToFile(data string) {
 	}
 }
 
-// ParseLogLine parses a single log line into LogEntry
-// Example: 192.168.1.1 - - [10/Dec/2024:13:45:23 +0000] "GET /index.html HTTP/1.1" 200 1234 "-" "Mozilla/5.0"
-func ParseLogLine(line string) (LogEntry, error) {
-	var entry LogEntry
-
-	// Пример: 192.168.1.1 - - [10/Dec/2024:13:45:23 +0000] "GET /index.html HTTP/1.1" 200 1234 "-" "Mozilla/5.0"
-	parts := strings.Split(line, " ")
-	if len(parts) < 10 {
-		return entry, fmt.Errorf("invalid log format: too few parts")
-	}
-
-	// IP (первое поле)
-	entry.IP = parts[0]
-
-	// Timestamp - извлекаем из квадратных скобок
-	for idx, part := range parts {
-		if strings.HasPrefix(part, "[") {
-			timestamp := strings.TrimPrefix(part, "[")
-			if idx+1 < len(parts) && strings.Contains(parts[idx+1], "]") {
-				timestamp += " " + strings.TrimSuffix(parts[idx+1], "]")
-			} else {
-				timestamp = strings.TrimSuffix(timestamp, "]")
-			}
-			entry.Timestamp = timestamp
-			break
-		}
-	}
-
-	// Method и URL (в кавычках)
-	for _, part := range parts {
-		if strings.HasPrefix(part, `"`) && strings.Contains(part, "HTTP") {
-			req := strings.TrimPrefix(part, `"`)
-			reqParts := strings.Split(req, " ")
-			if len(reqParts) >= 2 {
-				entry.Method = reqParts[0]
-				entry.URL = reqParts[1]
-			}
-			break
-		}
-	}
-
-	// Status code
-	for idx, part := range parts {
-		if code, err := strconv.Atoi(part); err == nil && code >= 100 && code <= 599 {
-			entry.StatusCode = code
-			// Response time (следующее число после статуса)
-			if idx+1 < len(parts) {
-				if respTime, err := strconv.Atoi(parts[idx+1]); err == nil {
-					entry.ResponseTime = respTime
-				}
-			}
-			break
-		}
-	}
-
-	// User Agent (последнее поле в кавычках)
-	for i := len(parts) - 1; i >= 0; i-- {
-		if strings.Contains(parts[i], `"`) && (strings.Contains(parts[i], "Mozilla") ||
-			strings.Contains(parts[i], "curl") || strings.Contains(parts[i], "Python")) {
-			ua := parts[i]
-			ua = strings.TrimPrefix(ua, `"`)
-			ua = strings.TrimSuffix(ua, `"`)
-			entry.UserAgent = ua
-			break
-		}
-	}
-
-	return entry, nil
-}
+// Убираем функцию-обёртку ParseLogLine, используем parser.ParseLogLine напрямую
 
 func main() {
 	workerID := flag.String("id", "worker1", "Worker ID")

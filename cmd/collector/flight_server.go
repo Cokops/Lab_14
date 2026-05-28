@@ -6,6 +6,8 @@ import (
 	"net"
 	"sync"
 
+	"zad14/internal/aggregator"
+
 	"github.com/apache/arrow/go/v14/arrow"
 	"github.com/apache/arrow/go/v14/arrow/array"
 	"github.com/apache/arrow/go/v14/arrow/flight"
@@ -16,16 +18,16 @@ import (
 // FlightServer реализует Arrow Flight сервер
 type FlightServer struct {
 	flight.BaseFlightServer
-	aggregationChan chan *WindowAggregation
-	aggregations    []*WindowAggregation
+	aggregationChan chan *aggregator.WindowAggregation
+	aggregations    []*aggregator.WindowAggregation
 	mu              sync.Mutex
 }
 
 // NewFlightServer создает новый Flight сервер
-func NewFlightServer(aggregationChan chan *WindowAggregation) *FlightServer {
+func NewFlightServer(aggregationChan chan *aggregator.WindowAggregation) *FlightServer {
 	return &FlightServer{
 		aggregationChan: aggregationChan,
-		aggregations:    make([]*WindowAggregation, 0),
+		aggregations:    make([]*aggregator.WindowAggregation, 0),
 	}
 }
 
@@ -90,9 +92,9 @@ func (s *FlightServer) DoGet(ticket *flight.Ticket, stream flight.FlightService_
 
 	// Получаем текущие агрегации
 	s.mu.Lock()
-	aggregations := make([]*WindowAggregation, len(s.aggregations))
+	aggregations := make([]*aggregator.WindowAggregation, len(s.aggregations))
 	copy(aggregations, s.aggregations)
-	s.aggregations = make([]*WindowAggregation, 0)
+	s.aggregations = make([]*aggregator.WindowAggregation, 0)
 	s.mu.Unlock()
 
 	if len(aggregations) == 0 {
@@ -115,7 +117,7 @@ func (s *FlightServer) DoGet(ticket *flight.Ticket, stream flight.FlightService_
 }
 
 // createRecordBatch создаёт Arrow RecordBatch из агрегаций
-func (s *FlightServer) createRecordBatch(aggregations []*WindowAggregation) (arrow.Record, error) {
+func (s *FlightServer) createRecordBatch(aggregations []*aggregator.WindowAggregation) (arrow.Record, error) {
 	pool := memory.NewGoAllocator()
 	schema := s.CreateSchema()
 	builder := array.NewRecordBuilder(pool, schema)
@@ -156,7 +158,7 @@ func (s *FlightServer) createRecordBatch(aggregations []*WindowAggregation) (arr
 }
 
 // AddAggregation добавляет агрегацию в буфер
-func (s *FlightServer) AddAggregation(agg *WindowAggregation) {
+func (s *FlightServer) AddAggregation(agg *aggregator.WindowAggregation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.aggregations = append(s.aggregations, agg)
@@ -164,7 +166,7 @@ func (s *FlightServer) AddAggregation(agg *WindowAggregation) {
 }
 
 // StartFlightServer запускает Arrow Flight сервер
-func StartFlightServer(aggregationChan chan *WindowAggregation, port string) {
+func StartFlightServer(aggregationChan chan *aggregator.WindowAggregation, port string) {
 	server := NewFlightServer(aggregationChan)
 
 	// Запускаем горутину для сбора агрегаций

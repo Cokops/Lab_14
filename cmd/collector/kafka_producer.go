@@ -6,6 +6,8 @@ import (
 	"log"
 	"time"
 
+	"zad14/internal/aggregator"
+
 	"github.com/segmentio/kafka-go"
 )
 
@@ -30,7 +32,7 @@ func NewKafkaProducer(brokers []string, topic string) *KafkaProducer {
 }
 
 // Start starts the Kafka producer and listens for aggregated data
-func (kp *KafkaProducer) Start(ctx context.Context, aggregationChan <-chan *WindowAggregation) {
+func (kp *KafkaProducer) Start(ctx context.Context, aggregationChan <-chan *aggregator.WindowAggregation) {
 	log.Println("Kafka producer started")
 
 	for {
