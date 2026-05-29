@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// LogEntry represents a parsed log line
 type LogEntry struct {
 	IP           string
 	Timestamp    string
@@ -17,71 +16,83 @@ type LogEntry struct {
 	UserAgent    string
 }
 
-// ParseLogLine parses a single log line into LogEntry
-// Example: 192.168.1.1 - - [10/Dec/2024:13:45:23 +0000] "GET /index.html HTTP/1.1" 200 1234 "-" "Mozilla/5.0"
 func ParseLogLine(line string) (LogEntry, error) {
 	var entry LogEntry
 
-	// Пример: 192.168.1.1 - - [10/Dec/2024:13:45:23 +0000] "GET /index.html HTTP/1.1" 200 1234 "-" "Mozilla/5.0"
-	parts := strings.Split(line, " ")
-	if len(parts) < 10 {
-		return entry, fmt.Errorf("invalid log format: too few parts")
+	if len(line) == 0 {
+		return entry, fmt.Errorf("empty line")
 	}
 
-	// IP (первое поле)
-	entry.IP = parts[0]
+	// Находим первую кавычку с методом
+	startQuote := strings.Index(line, `"`)
+	if startQuote == -1 {
+		return entry, fmt.Errorf("no method found")
+	}
 
-	// Timestamp - извлекаем из квадратных скобок
-	for idx, part := range parts {
-		if strings.HasPrefix(part, "[") {
-			timestamp := strings.TrimPrefix(part, "[")
-			if idx+1 < len(parts) && strings.Contains(parts[idx+1], "]") {
-				timestamp += " " + strings.TrimSuffix(parts[idx+1], "]")
-			} else {
-				timestamp = strings.TrimSuffix(timestamp, "]")
-			}
-			entry.Timestamp = timestamp
-			break
+	endQuote := strings.Index(line[startQuote+1:], `"`)
+	if endQuote == -1 {
+		return entry, fmt.Errorf("no closing quote")
+	}
+	endQuote += startQuote + 1
+
+	// Извлекаем метод и URL
+	methodPart := line[startQuote+1 : endQuote]
+	methodParts := strings.Split(methodPart, " ")
+	if len(methodParts) >= 2 {
+		entry.Method = methodParts[0]
+		entry.URL = methodParts[1]
+	}
+
+	// Извлекаем IP (первое слово)
+	parts := strings.Fields(line)
+	if len(parts) >= 1 {
+		entry.IP = parts[0]
+	}
+
+	// Извлекаем timestamp (в квадратных скобках)
+	startBracket := strings.Index(line, "[")
+	if startBracket != -1 {
+		endBracket := strings.Index(line, "]")
+		if endBracket != -1 && endBracket > startBracket {
+			entry.Timestamp = line[startBracket+1 : endBracket]
 		}
 	}
 
-	// Method и URL (в кавычках)
-	for _, part := range parts {
-		if strings.HasPrefix(part, `"`) && strings.Contains(part, "HTTP") {
-			req := strings.TrimPrefix(part, `"`)
-			reqParts := strings.Split(req, " ")
-			if len(reqParts) >= 2 {
-				entry.Method = reqParts[0]
-				entry.URL = reqParts[1]
-			}
-			break
-		}
-	}
-
-	// Status code
-	for idx, part := range parts {
+	// Извлекаем status code и response time
+	for i, part := range parts {
 		if code, err := strconv.Atoi(part); err == nil && code >= 100 && code <= 599 {
 			entry.StatusCode = code
-			// Response time (следующее число после статуса)
-			if idx+1 < len(parts) {
-				if respTime, err := strconv.Atoi(parts[idx+1]); err == nil {
-					entry.ResponseTime = respTime
+			if i+1 < len(parts) {
+				if rt, err := strconv.Atoi(parts[i+1]); err == nil {
+					entry.ResponseTime = rt
 				}
 			}
 			break
 		}
 	}
 
-	// User Agent (последнее поле в кавычках)
-	for i := len(parts) - 1; i >= 0; i-- {
-		if strings.Contains(parts[i], `"`) && (strings.Contains(parts[i], "Mozilla") ||
-			strings.Contains(parts[i], "curl") || strings.Contains(parts[i], "Python")) {
-			ua := parts[i]
-			ua = strings.TrimPrefix(ua, `"`)
-			ua = strings.TrimSuffix(ua, `"`)
-			entry.UserAgent = ua
-			break
-		}
+	// Извлекаем user agent (последняя кавычка)
+	lastQuote := strings.LastIndex(line, `"`)
+	if lastQuote != -1 && lastQuote > startQuote {
+		ua := line[lastQuote+1:]
+		ua = strings.TrimSpace(ua)
+		// Убираем возможную вторую кавычку в конце
+		ua = strings.TrimSuffix(ua, `"`)
+		entry.UserAgent = ua
+	}
+
+	// Если user agent пустой, используем последний элемент
+	if entry.UserAgent == "" && len(parts) > 0 {
+		entry.UserAgent = parts[len(parts)-1]
+		entry.UserAgent = strings.Trim(entry.UserAgent, `"`)
+	}
+
+	// Проверка
+	if entry.Method == "" {
+		return entry, fmt.Errorf("method not found in line: %s", line)
+	}
+	if entry.URL == "" {
+		return entry, fmt.Errorf("URL not found in line: %s", line)
 	}
 
 	return entry, nil
