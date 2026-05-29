@@ -76,6 +76,7 @@ ZAD14/
 │ ├── analyzer/ # Анализ данных
 │ ├── dashboard/ # Streamlit дашборд
 │ ├── kafka_consumer/ # Kafka потребитель
+│ ├── benchmark_results/ #Результаты бенчмарка
 │ └── arrow_client/ # Python клиент Arrow
 ├── rust-validator/ # Rust библиотека валидации
 │ ├── src/lib.rs

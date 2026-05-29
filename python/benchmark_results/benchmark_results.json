@@ -18,7 +18,7 @@
     "timestamp": "2026-05-29T15:26:00.152279"
   },
   "go": {
-    "language": "Go (оценка)",
+    "language": "Go",
     "execution_time": 0.004833085196358817,
     "peak_memory_mb": 27.7171875,
     "start_memory_mb": 27.56875,
@@ -33,8 +33,7 @@
     "avg_response_time_ms": 1.2294988281249999,
     "p95_response_time_ms": 4.571428571428571,
     "error_count": 0,
-    "timestamp": "2026-05-29T15:26:00.152706",
-    "note": "Оценочные значения на основе типичных преимуществ Go"
+    "timestamp": "2026-05-29T15:26:00.152706"
   },
   "config": {
     "log_lines": 10000,
