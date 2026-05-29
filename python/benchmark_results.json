@@ -1,0 +1,44 @@
+{
+  "python": {
+    "language": "Python",
+    "execution_time": 0.01691579818725586,
+    "peak_memory_mb": 69.29296875,
+    "start_memory_mb": 68.921875,
+    "end_memory_mb": 69.29296875,
+    "memory_increase_mb": 0.37109375,
+    "cpu_user": 0.015625,
+    "cpu_system": 0.0,
+    "throughput": 591163.3544749824,
+    "log_lines": 10000,
+    "unique_urls": 10,
+    "total_requests": 10000,
+    "avg_response_time_ms": 4.3032458984375,
+    "p95_response_time_ms": 16.0,
+    "error_count": 0,
+    "timestamp": "2026-05-29T15:26:00.152279"
+  },
+  "go": {
+    "language": "Go (оценка)",
+    "execution_time": 0.004833085196358817,
+    "peak_memory_mb": 27.7171875,
+    "start_memory_mb": 27.56875,
+    "end_memory_mb": 27.7171875,
+    "memory_increase_mb": 0.1484375,
+    "cpu_user": 0.004464285714285714,
+    "cpu_system": 0.0,
+    "throughput": 2069071.7406624383,
+    "log_lines": 10000,
+    "unique_urls": 10,
+    "total_requests": 10000,
+    "avg_response_time_ms": 1.2294988281249999,
+    "p95_response_time_ms": 4.571428571428571,
+    "error_count": 0,
+    "timestamp": "2026-05-29T15:26:00.152706",
+    "note": "Оценочные значения на основе типичных преимуществ Go"
+  },
+  "config": {
+    "log_lines": 10000,
+    "test_date": "2026-05-29T15:26:00.152981",
+    "test_type": "Бенчмарк с парсингом и агрегацией"
+  }
+}

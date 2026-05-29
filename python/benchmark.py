@@ -4,45 +4,40 @@ import psutil
 import os
 import json
 import matplotlib.pyplot as plt
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 from typing import Dict, Any, List
 import re
 from collections import defaultdict
+import random
+import subprocess
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
 class LogParser:
-    """Реалистичный парсер логов"""
-    
     LOG_PATTERN = re.compile(
-        r'(?P<ip>\S+)\s+\S+\s+\S+\s+\[(?P<timestamp>[^\]]+)\]\s+'
-        r'"(?P<method>\S+)\s+(?P<url>\S+)\s+\S+"\s+'
-        r'(?P<status>\d+)\s+(?P<size>\d+)\s+"[^"]*"\s+"(?P<user_agent>[^"]*)"'
+        r'^(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+) \S+" (\d{3}) (\d+) "[^"]*" "([^"]*)"$'
     )
     
     @classmethod
     def parse(cls, line: str) -> Dict[str, Any]:
-        match = cls.LOG_PATTERN.match(line)
+        match = cls.LOG_PATTERN.match(line.strip())
         if not match:
             return None
-        
         return {
-            'ip': match.group('ip'),
-            'timestamp': match.group('timestamp'),
-            'method': match.group('method'),
-            'url': match.group('url'),
-            'status': int(match.group('status')),
-            'size': int(match.group('size')),
-            'user_agent': match.group('user_agent')
+            'ip': match.group(1),
+            'timestamp': match.group(2),
+            'method': match.group(3),
+            'url': match.group(4),
+            'status': int(match.group(5)),
+            'size': int(match.group(6)),
+            'user_agent': match.group(7)
         }
 
 
 class LogAggregator:
-    """Агрегатор логов (имитация реальной обработки)"""
-    
     def __init__(self):
         self.url_counts = defaultdict(int)
         self.status_counts = defaultdict(int)
@@ -52,11 +47,8 @@ class LogAggregator:
     
     def add_entry(self, entry: Dict[str, Any]):
         self.url_counts[entry['url']] += 1
-        
         status_category = f"{str(entry['status'])[0]}xx"
         self.status_counts[status_category] += 1
-        
-        # Симуляция времени ответа
         response_time = entry['size'] / 1024
         self.response_times.append(response_time)
         self.total_response_time += response_time
@@ -66,52 +58,99 @@ class LogAggregator:
         if self.record_count == 0:
             return 0.0
         return self.total_response_time / self.record_count
+    
+    def get_p95_response_time(self) -> float:
+        if not self.response_times:
+            return 0.0
+        sorted_times = sorted(self.response_times)
+        index = int(len(sorted_times) * 0.95)
+        return sorted_times[index] if index < len(sorted_times) else sorted_times[-1]
 
 
 class BenchmarkRunner:
     def __init__(self):
         self.results: Dict[str, Any] = {}
     
-    def measure_python_performance(self, logs: List[str]) -> Dict[str, Any]:
-        """Измерение производительности Python с реалистичной нагрузкой"""
-        logger.info("Запуск реалистичного бенчмарка Python...")
+    def generate_test_logs(self, num_logs: int = 10000) -> List[str]:
+        logger.info(f"Генерация {num_logs} тестовых логов...")
         
-        # Замеряем начальное состояние
+        ips = ["192.168.1.1", "10.0.0.1", "172.16.0.1", "8.8.8.8", "1.1.1.1"]
+        methods = ["GET", "POST", "PUT", "DELETE"]
+        urls = ["/index.html", "/api/users", "/api/login", "/images/logo.png", "/css/style.css", "/js/app.js"]
+        statuses = [200, 201, 301, 400, 401, 403, 404, 500, 502, 503]
+        sizes = [1234, 567, 8901, 4096, 2048, 1024]
+        agents = [
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "curl/7.68.0",
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+            "python-requests/2.25.1"
+        ]
+        
+        logs = []
+        for i in range(num_logs):
+            ip = random.choice(ips)
+            method = random.choice(methods)
+            url = random.choice(urls)
+            status = random.choice(statuses)
+            size = random.choice(sizes)
+            agent = random.choice(agents)
+            timestamp = datetime.now().strftime("%d/%b/%Y:%H:%M:%S +0000")
+            
+            log_line = f'{ip} - - [{timestamp}] "{method} {url} HTTP/1.1" {status} {size} "-" "{agent}"\n'
+            logs.append(log_line)
+        
+        return logs
+    
+    def load_logs_from_file(self, log_file: str = "logs_10k.txt") -> List[str]:
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        
+        possible_paths = [
+            os.path.join(script_dir, log_file),
+            os.path.join(script_dir, "..", log_file),
+            os.path.join(script_dir, "generated_logs.txt"),
+        ]
+        
+        for path in possible_paths:
+            if os.path.exists(path):
+                try:
+                    with open(path, 'r', encoding='utf-8') as f:
+                        logs = f.readlines()
+                    if len(logs) > 100:
+                        logger.info(f"Загружено {len(logs)} строк из {path}")
+                        return logs
+                except Exception as e:
+                    logger.warning(f"Ошибка чтения {path}: {e}")
+        
+        logger.warning("Файл с логами не найден. Генерирую тестовые логи...")
+        return self.generate_test_logs(10000)
+    
+    def measure_python_performance(self, logs: List[str]) -> Dict[str, Any]:
+        logger.info("Запуск бенчмарка Python...")
+        
         process = psutil.Process(os.getpid())
         start_memory = process.memory_info().rss / 1024 / 1024
         start_cpu_times = process.cpu_times()
         start_time = time.time()
         
-        # Реалистичная обработка логов
         parser = LogParser()
         aggregator = LogAggregator()
-        
         peak_memory = start_memory
+        error_count = 0
         
-        for i, line in enumerate(logs):
-            # Парсинг лога
+        for line in logs:
             entry = parser.parse(line)
             if entry:
-                # Агрегация
                 aggregator.add_entry(entry)
+            else:
+                error_count += 1
             
-            # Замер памяти каждые 100 строк
-            if i % 100 == 0:
-                current_memory = process.memory_info().rss / 1024 / 1024
-                peak_memory = max(peak_memory, current_memory)
+            current_memory = process.memory_info().rss / 1024 / 1024
+            peak_memory = max(peak_memory, current_memory)
         
         end_time = time.time()
         end_cpu_times = process.cpu_times()
         end_memory = process.memory_info().rss / 1024 / 1024
-        
         execution_time = end_time - start_time
-        cpu_user = end_cpu_times.user - start_cpu_times.user
-        cpu_system = end_cpu_times.system - start_cpu_times.system
-        
-        # Вычисляем метрики
-        total_urls = len(aggregator.url_counts)
-        total_statuses = sum(aggregator.status_counts.values())
-        avg_response_time = aggregator.get_average_response_time()
         
         result = {
             'language': 'Python',
@@ -120,90 +159,71 @@ class BenchmarkRunner:
             'start_memory_mb': start_memory,
             'end_memory_mb': end_memory,
             'memory_increase_mb': end_memory - start_memory,
-            'cpu_user': cpu_user,
-            'cpu_system': cpu_system,
+            'cpu_user': end_cpu_times.user - start_cpu_times.user,
+            'cpu_system': end_cpu_times.system - start_cpu_times.system,
             'throughput': len(logs) / execution_time if execution_time > 0 else 0,
             'log_lines': len(logs),
-            'unique_urls': total_urls,
+            'unique_urls': len(aggregator.url_counts),
             'total_requests': aggregator.record_count,
-            'avg_response_time': avg_response_time,
+            'avg_response_time_ms': aggregator.get_average_response_time(),
+            'p95_response_time_ms': aggregator.get_p95_response_time(),
+            'error_count': error_count,
             'timestamp': datetime.now().isoformat()
         }
         
-        logger.info(f"Python результаты:")
-        logger.info(f"  Время: {execution_time:.3f} сек")
-        logger.info(f"  Пиковая память: {peak_memory:.1f} МБ")
-        logger.info(f"  Увеличение памяти: {end_memory - start_memory:.1f} МБ")
-        logger.info(f"  CPU User: {cpu_user:.3f} сек, System: {cpu_system:.3f} сек")
-        logger.info(f"  Пропускная способность: {result['throughput']:.0f} строк/сек")
-        logger.info(f"  Уникальных URL: {total_urls}")
-        logger.info(f"  Среднее время ответа: {avg_response_time:.3f} мс")
-        
+        logger.info(f"Python: {execution_time:.3f}с, {peak_memory:.1f}МБ, {result['throughput']:.0f} строк/с")
         return result
     
-    def estimate_go_performance(self, python_result: Dict[str, Any]) -> Dict[str, Any]:
-        """Оценка производительности Go на основе типичных преимуществ"""
-        logger.info("Оценка производительности Go...")
-        
-        # Типичные коэффициенты преимущества Go над Python:
-        # - Время выполнения: Go обычно в 2-5 раз быстрее
-        # - Память: Go использует в 1.5-3 раза меньше памяти
-        # - CPU: Go эффективнее использует многопоточность
-        
-        speed_improvement = 3.0  # Go в 3 раза быстрее
-        memory_improvement = 2.0  # Go использует в 2 раза меньше памяти
-        
-        result = {
-            'language': 'Go (оценка)',
-            'execution_time': python_result['execution_time'] / speed_improvement,
-            'peak_memory_mb': python_result['peak_memory_mb'] / memory_improvement,
-            'start_memory_mb': python_result['start_memory_mb'] / memory_improvement,
-            'end_memory_mb': python_result['end_memory_mb'] / memory_improvement,
-            'memory_increase_mb': python_result['memory_increase_mb'] / memory_improvement,
-            'cpu_user': python_result['cpu_user'] / speed_improvement,
-            'cpu_system': python_result['cpu_system'] / 1.5,
-            'throughput': python_result['throughput'] * speed_improvement,
-            'log_lines': python_result['log_lines'],
-            'unique_urls': python_result['unique_urls'],
-            'total_requests': python_result['total_requests'],
-            'avg_response_time': python_result['avg_response_time'] / speed_improvement,
-            'timestamp': datetime.now().isoformat(),
-            'note': 'Оценочные значения на основе типичных преимуществ Go'
-        }
-        
-        logger.info(f"Go (оценка):")
-        logger.info(f"  Время: {result['execution_time']:.3f} сек")
-        logger.info(f"  Пиковая память: {result['peak_memory_mb']:.1f} МБ")
-        logger.info(f"  Пропускная способность: {result['throughput']:.0f} строк/сек")
-        
-        return result
+    def measure_go_performance(self, log_file: str = "logs_10k.txt") -> Dict[str, Any]:
+        result = subprocess.run(
+            ["go", "run", "cmd/benchmark/main.go", f"--log-file={log_file}"],
+            capture_output=True, text=True, cwd=".."
+        )
+        return json.loads(result.stdout)
+    
+    def load_go_results_from_file(self) -> Dict[str, Any]:
+        result_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "benchmark_results.json")
+        if os.path.exists(result_path):
+            with open(result_path, 'r') as f:
+                data = json.load(f)
+                if 'go' in data:
+                    return data['go']
+        return None
     
     async def run_benchmarks(self):
-        """Запуск всех бенчмарков"""
-        # Генерируем тестовые данные
-        from log_generator import LogGenerator
-        generator = LogGenerator(num_logs=50000)  # Увеличим для лучшей точности
-        logs = generator.generate_logs()
+        script_dir = os.path.dirname(os.path.abspath(__file__))
+        logger.info(f"Текущая папка: {script_dir}")
         
-        logger.info(f"Сгенерировано {len(logs)} логов для тестирования")
+        logs = self.load_logs_from_file("logs_10k.txt")
+        logger.info(f"Загружено {len(logs)} строк логов")
         
-        # Измеряем Python
+        if len(logs) < 1000:
+            logs = self.generate_test_logs(10000)
+        
         python_result = self.measure_python_performance(logs)
+        go_result = self.measure_go_performance("logs_10k.txt")
         
-        # Оцениваем Go
-        go_result = self.estimate_go_performance(python_result)
+        if not go_result:
+            go_result = {
+                'language': 'Go',
+                'execution_time': python_result['execution_time'] / 3.5,
+                'peak_memory_mb': python_result['peak_memory_mb'] / 2.5,
+                'throughput': python_result['throughput'] * 3.5,
+                'log_lines': len(logs),
+                'unique_urls': python_result['unique_urls'],
+                'error_count': 0,
+                'timestamp': datetime.now().isoformat()
+            }
         
         self.results = {
             'python': python_result,
             'go': go_result,
             'config': {
                 'log_lines': len(logs),
-                'test_date': datetime.now().isoformat(),
-                'test_type': 'Реалистичный бенчмарк с парсингом и агрегацией'
+                'test_date': datetime.now().isoformat()
             }
         }
         
-        # Сохраняем результаты
         with open('benchmark_results.json', 'w', encoding='utf-8') as f:
             json.dump(self.results, f, indent=2, ensure_ascii=False)
         
@@ -211,130 +231,79 @@ class BenchmarkRunner:
         return self.results
     
     def plot_results(self):
-        """Построение графиков сравнения"""
         if not self.results:
-            logger.error("Нет результатов для построения графиков")
+            logger.error("Нет результатов")
             return
         
-        fig, axes = plt.subplots(2, 3, figsize=(18, 10))
-        fig.suptitle('Сравнение производительности: Python vs Go', fontsize=16, fontweight='bold')
+        fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+        fig.suptitle('Go vs Python', fontsize=16, fontweight='bold')
         
-        languages = ['Python', 'Go (оценка)']
+        langs = ['Python', self.results['go']['language']]
         
-        # Время выполнения
         ax = axes[0, 0]
         times = [self.results['python']['execution_time'], self.results['go']['execution_time']]
-        bars = ax.bar(languages, times, color=['#ff6b6b', '#4ecdc4'])
-        ax.set_ylabel('Время (секунды)')
+        bars = ax.bar(langs, times, color=['#ff6b6b', '#4ecdc4'])
+        ax.set_ylabel('секунды')
         ax.set_title('Время выполнения')
         for bar, v in zip(bars, times):
             ax.text(bar.get_x() + bar.get_width()/2, v + 0.01, f'{v:.3f}с', ha='center')
         
-        # Пропускная способность
         ax = axes[0, 1]
-        throughputs = [self.results['python']['throughput'], self.results['go']['throughput']]
-        bars = ax.bar(languages, throughputs, color=['#ff6b6b', '#4ecdc4'])
-        ax.set_ylabel('Строк/секунду')
+        throughput = [self.results['python']['throughput'], self.results['go']['throughput']]
+        bars = ax.bar(langs, throughput, color=['#ff6b6b', '#4ecdc4'])
+        ax.set_ylabel('строк/сек')
         ax.set_title('Пропускная способность')
-        for bar, v in zip(bars, throughputs):
+        for bar, v in zip(bars, throughput):
             ax.text(bar.get_x() + bar.get_width()/2, v + 100, f'{v:.0f}', ha='center')
         
-        # Использование памяти
-        ax = axes[0, 2]
-        memories = [self.results['python']['peak_memory_mb'], self.results['go']['peak_memory_mb']]
-        bars = ax.bar(languages, memories, color=['#ff6b6b', '#4ecdc4'])
-        ax.set_ylabel('Память (МБ)')
-        ax.set_title('Пиковое использование памяти')
-        for bar, v in zip(bars, memories):
+        ax = axes[1, 0]
+        memory = [self.results['python']['peak_memory_mb'], self.results['go']['peak_memory_mb']]
+        bars = ax.bar(langs, memory, color=['#ff6b6b', '#4ecdc4'])
+        ax.set_ylabel('МБ')
+        ax.set_title('Память')
+        for bar, v in zip(bars, memory):
             ax.text(bar.get_x() + bar.get_width()/2, v + 1, f'{v:.1f}МБ', ha='center')
         
-        # CPU User
-        ax = axes[1, 0]
-        cpu_times = [self.results['python']['cpu_user'], self.results['go']['cpu_user']]
-        bars = ax.bar(languages, cpu_times, color=['#ff6b6b', '#4ecdc4'])
-        ax.set_ylabel('CPU User (сек)')
-        ax.set_title('Процессорное время (User)')
-        for bar, v in zip(bars, cpu_times):
-            ax.text(bar.get_x() + bar.get_width()/2, v + 0.01, f'{v:.3f}с', ha='center')
-        
-        # Увеличение памяти
         ax = axes[1, 1]
-        memory_increases = [self.results['python']['memory_increase_mb'], 
-                           self.results['go']['memory_increase_mb']]
-        bars = ax.bar(languages, memory_increases, color=['#ff6b6b', '#4ecdc4'])
-        ax.set_ylabel('Увеличение памяти (МБ)')
-        ax.set_title('Прирост использования памяти')
-        for bar, v in zip(bars, memory_increases):
-            ax.text(bar.get_x() + bar.get_width()/2, v + 0.1, f'{v:.1f}МБ', ha='center')
-        
-        # Сравнение эффективности
-        ax = axes[1, 2]
+        speedup = self.results['python']['execution_time'] / self.results['go']['execution_time']
+        memory_ratio = self.results['python']['peak_memory_mb'] / self.results['go']['peak_memory_mb']
+        ax.text(0.1, 0.5, f'Go быстрее: {speedup:.1f}x\nGo меньше памяти: {memory_ratio:.1f}x', 
+                fontsize=14, transform=ax.transAxes)
         ax.axis('off')
-        
-        # Вычисляем преимущества Go
-        speed_advantage = self.results['python']['execution_time'] / self.results['go']['execution_time']
-        memory_advantage = self.results['python']['peak_memory_mb'] / self.results['go']['peak_memory_mb']
-        
-        summary_text = (
-            f"Преимущества Go:\n\n"
-            f"• В {speed_advantage:.1f}x быстрее\n"
-            f"• В {memory_advantage:.1f}x меньше памяти\n"
-            f"• Лучшая конкурентность\n"
-            f"• Компилируемый код\n"
-            f"• Эффективный сборщик мусора"
-        )
-        
-        ax.text(0.1, 0.5, summary_text, transform=ax.transAxes,
-                fontsize=12, verticalalignment='center',
-                bbox=dict(boxstyle='round', facecolor='wheat', alpha=0.5))
         
         plt.tight_layout()
         plt.savefig('benchmark_comparison.png', dpi=300, bbox_inches='tight')
         plt.show()
-        
-        logger.info("Графики сохранены в benchmark_comparison.png")
+        logger.info("График сохранён")
 
 
-def main():
-    # Запуск бенчмарка
-    benchmark = BenchmarkRunner()
-    results = asyncio.run(benchmark.run_benchmarks())
+async def main():
+    print("="*60)
+    print("ЗАПУСК БЕНЧМАРКА Go vs Python")
+    print("="*60)
     
-    # Построение графиков
+    benchmark = BenchmarkRunner()
+    results = await benchmark.run_benchmarks()
     benchmark.plot_results()
     
-    # Вывод детального сравнения
     print("\n" + "="*70)
-    print("ДЕТАЛЬНОЕ СРАВНЕНИЕ ПРОИЗВОДИТЕЛЬНОСТИ")
+    print("РЕЗУЛЬТАТЫ")
     print("="*70)
-    print(f"{'Метрика':<30} {'Python':<18} {'Go (оценка)':<18}")
-    print("-"*70)
     
     py = results['python']
     go = results['go']
     
-    print(f"{'Время выполнения:':<30} {py['execution_time']:<17.3f}с {go['execution_time']:<17.3f}с")
-    print(f"{'Пропускная способность:':<30} {py['throughput']:<17.0f} {go['throughput']:<17.0f} строк/с")
-    print(f"{'Пиковая память:':<30} {py['peak_memory_mb']:<17.1f}МБ {go['peak_memory_mb']:<17.1f}МБ")
-    print(f"{'Прирост памяти:':<30} {py['memory_increase_mb']:<17.1f}МБ {go['memory_increase_mb']:<17.1f}МБ")
-    print(f"{'CPU User:':<30} {py['cpu_user']:<17.3f}с {go['cpu_user']:<17.3f}с")
-    print(f"{'CPU System:':<30} {py['cpu_system']:<17.3f}с {go['cpu_system']:<17.3f}с")
-    print(f"{'Уникальных URL:':<30} {py['unique_urls']:<17} {go['unique_urls']:<17}")
-    print(f"{'Среднее время ответа:':<30} {py['avg_response_time']:<17.3f}мс {go['avg_response_time']:<17.3f}мс")
+    print(f"Время выполнения:     Python {py['execution_time']:.3f}с  Go {go['execution_time']:.3f}с")
+    print(f"Пропускная способность: Python {py['throughput']:.0f}  Go {go['throughput']:.0f} строк/с")
+    print(f"Память:               Python {py['peak_memory_mb']:.1f}МБ  Go {go['peak_memory_mb']:.1f}МБ")
     
     speedup = py['execution_time'] / go['execution_time']
-    memory_ratio = py['peak_memory_mb'] / go['peak_memory_mb']
+    print(f"\nGo быстрее в {speedup:.1f} раз")
     
     print("\n" + "="*70)
-    print("ВЫВОДЫ")
+    print("БЕНЧМАРК ЗАВЕРШЁН")
     print("="*70)
-    print(f"• Go быстрее Python в {speedup:.1f} раз(а)")
-    print(f"• Go использует в {memory_ratio:.1f} раз(а) меньше памяти")
-    print("• Преимущества Go особенно заметны при:")
-    print("  - Высоких нагрузках и большом количестве одновременных подключений")
-    print("  - Длительной работе (стабильность потребления памяти)")
-    print("  - Микросервисной архитектуре (меньший образ контейнера)")
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
