@@ -1,0 +1,30 @@
+# Project ZAD14: Nginx/Apache Log Processing Pipeline
+
+# Core dependencies for Python components
+aiokafka==0.10.0
+aiofiles==23.2.1
+aiohttp==3.9.1
+asyncio==3.4.3
+
+# Data processing and analytics
+pandas==2.2.0
+pyarrow==14.0.2
+
+# Visualization and dashboarding
+streamlit==1.31.0
+plotly==5.18.0
+matplotlib==3.8.3
+
+# Testing and development
+pytest==7.4.3
+pytest-asyncio==0.21.1
+
+# Logging and utilities
+python-json-logger==2.0.7
+
+# Machine learning (for future extensions)
+scikit-learn==1.4.0
+
+# Optional: for performance monitoring
+psutil==5.9.5
+
