@@ -61,44 +61,37 @@
 ```
 ZAD14/
 ├── cmd/
-│   ├── collector/
-│   │   ├── main.go
-│   │   ├── flight_server.go
-│   │   └── kafka_producer.go
-│   └── coordinator/
-│       └── main.go
+│ ├── collector/ # Go-сборщик логов
+│ │ └── main.go
+│ ├── coordinator/ # Координатор (etcd)
+│ │ └── main.go
+│ └── arrow-server/ # Arrow Flight сервер
+│ └── main.go
 ├── internal/
-│   ├── parser/
-│   ├── aggregator/
-│   ├── validator/
-│   └── coordinator/
+│ ├── coordinator/ # Логика координации
+│ ├── aggregator/ # Оконная агрегация
+│ ├── parser/ # Парсинг логов
+│ └── validator/ # Go-обёртка для Rust
 ├── python/
-│   ├── flight_client.py
-│   ├── kafka_consumer.py
-│   ├── benchmark.py
-│   └── analyzer/
-│       ├── dashboard.py
-│       └── kafka_consumer.py
-├── rust-validator/
-│   ├── src/lib.rs
-│   └── Cargo.toml
-├── k8s/
-│   ├── deployment.yaml
-│   ├── hpa.yaml
-│   └── etcd-statefulset.yaml
-├── docker-compose.yml
+│ ├── analyzer/ # Анализ данных
+│ ├── dashboard/ # Streamlit дашборд
+│ ├── kafka_consumer/ # Kafka потребитель
+│ └── arrow_client/ # Python клиент Arrow
+├── rust-validator/ # Rust библиотека валидации
+│ ├── src/lib.rs
+│ └── Cargo.toml
+├── k8s/ # Kubernetes манифесты
+│ ├── deployment.yaml
+│ ├── hpa.yaml
+│ └── service.yaml
+├── docker/ # Dockerfile'ы
+│ ├── Dockerfile.collector
+│ └── docker-compose.yml
+├── tests/ # Python тесты
+│ └── python/
 ├── go.mod
-├── requirements.txt
-├── benchmark_results.json
-├── benchmark_comparison.png
-├── tests/
-│   ├── python/
-│   │   ├── test_flight_client.py
-│   │   ├── test_kafka_consumer.py
-│   │   ├── test_log_generator.py
-│   │   └── test_dashboard_connection.py
-│   └── go/
-├── PROMPT_LOG.md
+├── go.sum
+├── pytest.ini
 └── README.md
 ```
 
